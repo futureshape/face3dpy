@@ -1,0 +1,161 @@
+"""Command-line entrypoint."""
+import argparse
+import time
+import threading
+import cv2
+import numpy as np
+import sys
+import os
+
+from .camera import Camera
+from .detector import FaceMeshDetector
+from .renderer import draw_wireframe
+from .server import MJPEGServer
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('--headless', action='store_true', help='Run headless MJPEG streamer')
+    p.add_argument('--preview', action='store_true', help='Open a local preview window')
+    p.add_argument('--fb', action='store_true', help='Use Linux framebuffer (/dev/fb0) for fullscreen output (RPi headless)')
+    p.add_argument('--gl', action='store_true', help='(deprecated) Use OpenGL (moderngl + pyglet) renderer (desktop/debug)')
+    p.add_argument('--sdl', action='store_true', help='Use SDL/pygame renderer (desktop or framebuffer)')
+    p.add_argument('--port', type=int, default=8080)
+    p.add_argument('--device', default=0)
+    args = p.parse_args()
+    # If no mode flags provided, pick a sensible default: preview when a display is available,
+    # otherwise run headless (MJPEG streamer) for headless devices like RPi.
+    if not (args.preview or args.fb or args.gl or args.sdl or args.headless):
+        has_display = bool(os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'))
+        if has_display:
+            args.preview = True
+        else:
+            args.headless = True
+
+    print(f'CLI: args={args}', file=sys.stderr)
+    print('CLI: starting main', file=sys.stderr)
+
+    cam = Camera(device=int(args.device))
+    ok = cam.open()
+    print(f'CLI: camera.open returned {ok}', file=sys.stderr)
+    if not ok:
+        print('Failed to open camera', file=sys.stderr)
+        return
+
+    detector = FaceMeshDetector()
+    show_video = args.preview
+    use_fb = args.fb
+    fb_available = False
+    if use_fb:
+        try:
+            from .fb_display import show_frame_fb, get_fb_info
+            fb_info = get_fb_info()
+            fb_available = fb_info is not None
+        except Exception:
+            fb_available = False
+
+    latest_frame = {'frame': None}
+
+    def frame_getter():
+        return latest_frame['frame']
+
+    server = MJPEGServer(frame_getter)
+
+    if args.headless:
+        t = threading.Thread(target=server.run, kwargs={'host':'0.0.0.0','port':args.port}, daemon=True)
+        t.start()
+        print(f'MJPEG server running on port {args.port}')
+    print('CLI: server thread started (if headless requested)', file=sys.stderr)
+    # If SDL is requested, run SDL renderer in main thread and do capture in a background thread
+    if args.sdl:
+        try:
+            from .sdl_renderer import SDLRenderer
+        except Exception:
+            print('pygame not available; install requirements and try again')
+            return
+
+        renderer = SDLRenderer(fullscreen=False)
+
+        def capture_loop_sdl():
+            try:
+                while True:
+                    ret, frame = cam.read()
+                    if not ret:
+                        time.sleep(0.01)
+                        continue
+
+                    frame = cv2.flip(frame, 1)
+                    rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                    results = detector.process(rgb)
+                    out = np.zeros_like(frame)
+                    if results and getattr(results, 'multi_face_landmarks', None):
+                        if results.multi_face_landmarks:
+                            lm = results.multi_face_landmarks[0]
+                            out = draw_wireframe(frame, lm, show_video=show_video)
+                    else:
+                        out = np.zeros_like(frame)
+
+                    renderer.set_frame(out)
+            except Exception:
+                pass
+
+        t = threading.Thread(target=capture_loop_sdl, daemon=True)
+        t.start()
+
+        try:
+            renderer.run()
+        finally:
+            detector.close()
+            cam.close()
+
+        return
+
+    # Normal mode (no GL): run capture+detection in main loop and optionally show preview or write to framebuffer
+    try:
+        while True:
+            ret, frame = cam.read()
+            if not ret:
+                time.sleep(0.01)
+                continue
+
+            # Mirror the camera input so it behaves like a mirror (both preview and mesh)
+            frame = cv2.flip(frame, 1)
+
+            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+            results = detector.process(rgb)
+            out = np.zeros_like(frame)
+            if results and getattr(results, 'multi_face_landmarks', None):
+                if results.multi_face_landmarks:
+                    lm = results.multi_face_landmarks[0]
+                    out = draw_wireframe(frame, lm, show_video=show_video)
+            else:
+                out = np.zeros_like(frame)
+
+            latest_frame['frame'] = out
+
+            # display: preview window or framebuffer (headless)
+            if args.preview:
+                cv2.imshow('face3dpy', out)
+                key = cv2.waitKey(1) & 0xFF
+                if key == ord('v'):
+                    show_video = not show_video
+                if key == ord('q'):
+                    break
+            elif use_fb and fb_available:
+                ok = show_frame_fb(out)
+                # no keyboard input available on framebuffer; continue until interrupted
+                if not ok:
+                    # if framebuffer write failed, stop using fb
+                    fb_available = False
+            else:
+                # headless - no display; sleep briefly to yield
+                time.sleep(0.01)
+    except KeyboardInterrupt:
+        pass
+    finally:
+        detector.close()
+        cam.close()
+
+
+if __name__ == '__main__':
+    main()

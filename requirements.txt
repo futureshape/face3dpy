@@ -1,0 +1,8 @@
+mediapipe
+opencv-python-headless
+numpy
+flask
+gunicorn
+moderngl
+pyglet
+pygame
