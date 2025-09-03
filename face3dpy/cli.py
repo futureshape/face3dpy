@@ -18,14 +18,13 @@ def main():
     p.add_argument('--headless', action='store_true', help='Run headless MJPEG streamer')
     p.add_argument('--preview', action='store_true', help='Open a local preview window')
     p.add_argument('--fb', action='store_true', help='Use Linux framebuffer (/dev/fb0) for fullscreen output (RPi headless)')
-    p.add_argument('--gl', action='store_true', help='(deprecated) Use OpenGL (moderngl + pyglet) renderer (desktop/debug)')
     p.add_argument('--sdl', action='store_true', help='Use SDL/pygame renderer (desktop or framebuffer)')
     p.add_argument('--port', type=int, default=8080)
     p.add_argument('--device', default=0)
     args = p.parse_args()
     # If no mode flags provided, pick a sensible default: preview when a display is available,
     # otherwise run headless (MJPEG streamer) for headless devices like RPi.
-    if not (args.preview or args.fb or args.gl or args.sdl or args.headless):
+    if not (args.preview or args.fb or args.sdl or args.headless):
         has_display = bool(os.environ.get('DISPLAY') or os.environ.get('WAYLAND_DISPLAY'))
         if has_display:
             args.preview = True
