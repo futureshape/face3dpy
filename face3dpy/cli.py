@@ -125,6 +125,8 @@ def main():
     # Normal mode (no GL): run capture+detection in main loop and optionally show preview or write to framebuffer
     if use_fb and fb_available:
         print('CLI: framebuffer output ENABLED', file=sys.stderr)
+        # Force showing underlying video in framebuffer mode (preview flag is off)
+        show_video = True
         # Immediate test pattern write (black frame) before loop
         try:
             test_frame = np.zeros((fb_info[1], fb_info[0], 3), dtype=np.uint8)
@@ -148,7 +150,6 @@ def main():
             frame = cv2.flip(frame, 1)
 
             if detector is None:
-                # Raw frame (optionally blank if show_video False)
                 out = frame if show_video else np.zeros_like(frame)
             else:
                 rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
@@ -158,6 +159,12 @@ def main():
                     if results.multi_face_landmarks:
                         lm = results.multi_face_landmarks[0]
                         out = draw_wireframe(frame, lm, show_video=show_video)
+            # Add a small moving indicator so framebuffer updates are visible even if frame static/black
+            if use_fb and fb_available:
+                h, w = out.shape[:2]
+                x = (frame_counter * 5) % w
+                y = (frame_counter * 3) % h
+                cv2.rectangle(out, (x, y), (x+10, y+10), (0, 0, 255), -1)
 
             latest_frame['frame'] = out
 
@@ -175,8 +182,8 @@ def main():
                 if first_fb_write:
                     print(f'CLI: first fb write ok={ok}', file=sys.stderr)
                     first_fb_write = False
-                if frame_counter % 60 == 0:
-                    print(f'CLI: fb write frame={frame_counter} ok={ok}', file=sys.stderr)
+                if frame_counter % 30 == 0:
+                    print(f'CLI: fb write frame={frame_counter} ok={ok} show_video={show_video}', file=sys.stderr)
                 if not ok:
                     print(f'Framebuffer: write failed at frame {frame_counter} (disabling further fb writes)', file=sys.stderr)
                     fb_available = False
