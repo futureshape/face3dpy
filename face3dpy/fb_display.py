@@ -29,8 +29,8 @@ _FB_CTX = {
 }
 
 def _debug(msg):
-        if os.environ.get('FB_DEBUG'):
-                print(f'[fb_display] {msg}', file=sys.stderr)
+    # Always on (was formerly gated by FB_DEBUG env)
+    print(f'[fb_display] {msg}', file=sys.stderr)
 
 
 def get_fb_info():

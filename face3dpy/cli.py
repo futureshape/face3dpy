@@ -45,12 +45,18 @@ def main():
     show_video = args.preview
     use_fb = args.fb
     fb_available = False
+    fb_info = None
     if use_fb:
         try:
             from .fb_display import show_frame_fb, get_fb_info
             fb_info = get_fb_info()
+            if fb_info is None:
+                print('Framebuffer: NOT available (get_fb_info returned None)', file=sys.stderr)
+            else:
+                print(f'Framebuffer: detected {fb_info[0]}x{fb_info[1]} bpp={fb_info[2]}', file=sys.stderr)
             fb_available = fb_info is not None
-        except Exception:
+        except Exception as e:
+            print(f'Framebuffer: error initializing ({e})', file=sys.stderr)
             fb_available = False
 
     latest_frame = {'frame': None}
@@ -142,9 +148,8 @@ def main():
                     break
             elif use_fb and fb_available:
                 ok = show_frame_fb(out)
-                # no keyboard input available on framebuffer; continue until interrupted
                 if not ok:
-                    # if framebuffer write failed, stop using fb
+                    print('Framebuffer: write failed (disabling further fb writes)', file=sys.stderr)
                     fb_available = False
             else:
                 # headless - no display; sleep briefly to yield
