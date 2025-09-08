@@ -21,6 +21,7 @@ def main():
     p.add_argument('--sdl', action='store_true', help='Use SDL/pygame renderer (desktop or framebuffer)')
     p.add_argument('--port', type=int, default=8080)
     p.add_argument('--device', default=0)
+    p.add_argument('--no-detect', action='store_true', help='Bypass MediaPipe detection (write raw mirrored frames)')
     args = p.parse_args()
     # If no mode flags provided, pick a sensible default: preview when a display is available,
     # otherwise run headless (MJPEG streamer) for headless devices like RPi.
@@ -47,7 +48,7 @@ def main():
         print('Failed to open camera', file=sys.stderr)
         return
 
-    detector = FaceMeshDetector()
+    detector = None if args.no_detect else FaceMeshDetector()
     show_video = args.preview
     use_fb = args.fb
     fb_available = False
@@ -124,6 +125,13 @@ def main():
     # Normal mode (no GL): run capture+detection in main loop and optionally show preview or write to framebuffer
     if use_fb and fb_available:
         print('CLI: framebuffer output ENABLED', file=sys.stderr)
+        # Immediate test pattern write (black frame) before loop
+        try:
+            test_frame = np.zeros((fb_info[1], fb_info[0], 3), dtype=np.uint8)
+            show_frame_fb(test_frame)
+            print('CLI: initial fb test frame written', file=sys.stderr)
+        except Exception as e:
+            print(f'CLI: initial fb test frame FAILED {e}', file=sys.stderr)
     elif use_fb and not fb_available:
         print('CLI: framebuffer requested but NOT available; falling back to headless behavior', file=sys.stderr)
 
@@ -139,15 +147,17 @@ def main():
             # Mirror the camera input so it behaves like a mirror (both preview and mesh)
             frame = cv2.flip(frame, 1)
 
-            rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
-            results = detector.process(rgb)
-            out = np.zeros_like(frame)
-            if results and getattr(results, 'multi_face_landmarks', None):
-                if results.multi_face_landmarks:
-                    lm = results.multi_face_landmarks[0]
-                    out = draw_wireframe(frame, lm, show_video=show_video)
+            if detector is None:
+                # Raw frame (optionally blank if show_video False)
+                out = frame if show_video else np.zeros_like(frame)
             else:
+                rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
+                results = detector.process(rgb)
                 out = np.zeros_like(frame)
+                if results and getattr(results, 'multi_face_landmarks', None):
+                    if results.multi_face_landmarks:
+                        lm = results.multi_face_landmarks[0]
+                        out = draw_wireframe(frame, lm, show_video=show_video)
 
             latest_frame['frame'] = out
 
