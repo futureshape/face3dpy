@@ -116,6 +116,12 @@ def main():
         return
 
     # Normal mode (no GL): run capture+detection in main loop and optionally show preview or write to framebuffer
+    if use_fb and fb_available:
+        print('CLI: framebuffer output ENABLED', file=sys.stderr)
+    elif use_fb and not fb_available:
+        print('CLI: framebuffer requested but NOT available; falling back to headless behavior', file=sys.stderr)
+
+    frame_counter = 0
     try:
         while True:
             ret, frame = cam.read()
@@ -148,8 +154,11 @@ def main():
                     break
             elif use_fb and fb_available:
                 ok = show_frame_fb(out)
+                frame_counter += 1
+                if frame_counter % 60 == 0:
+                    print(f'CLI: fb write frame={frame_counter} ok={ok}', file=sys.stderr)
                 if not ok:
-                    print('Framebuffer: write failed (disabling further fb writes)', file=sys.stderr)
+                    print(f'Framebuffer: write failed at frame {frame_counter} (disabling further fb writes)', file=sys.stderr)
                     fb_available = False
             else:
                 # headless - no display; sleep briefly to yield
