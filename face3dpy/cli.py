@@ -31,6 +31,12 @@ def main():
         else:
             args.headless = True
 
+    # If framebuffer mode requested, force preview off to avoid conflicting branches
+    if args.fb:
+        if args.preview:
+            print('CLI: --fb specified; disabling preview window to use framebuffer', file=sys.stderr)
+        args.preview = False
+
     print(f'CLI: args={args}', file=sys.stderr)
     print('CLI: starting main', file=sys.stderr)
 
@@ -122,6 +128,7 @@ def main():
         print('CLI: framebuffer requested but NOT available; falling back to headless behavior', file=sys.stderr)
 
     frame_counter = 0
+    first_fb_write = True
     try:
         while True:
             ret, frame = cam.read()
@@ -155,13 +162,18 @@ def main():
             elif use_fb and fb_available:
                 ok = show_frame_fb(out)
                 frame_counter += 1
+                if first_fb_write:
+                    print(f'CLI: first fb write ok={ok}', file=sys.stderr)
+                    first_fb_write = False
                 if frame_counter % 60 == 0:
                     print(f'CLI: fb write frame={frame_counter} ok={ok}', file=sys.stderr)
                 if not ok:
                     print(f'Framebuffer: write failed at frame {frame_counter} (disabling further fb writes)', file=sys.stderr)
                     fb_available = False
             else:
-                # headless - no display; sleep briefly to yield
+                # headless / no display branch
+                if frame_counter == 0 and not args.preview and not (use_fb and fb_available):
+                    print('CLI: headless loop (no preview/fb) active', file=sys.stderr)
                 time.sleep(0.01)
     except KeyboardInterrupt:
         pass
