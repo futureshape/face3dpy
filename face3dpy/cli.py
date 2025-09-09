@@ -22,6 +22,7 @@ def main():
     p.add_argument('--port', type=int, default=8080)
     p.add_argument('--device', default=0)
     p.add_argument('--no-detect', action='store_true', help='Bypass MediaPipe detection (write raw mirrored frames)')
+    p.add_argument('--picam2', action='store_true', help='Prefer Picamera2 backend (Raspberry Pi libcamera)')
     args = p.parse_args()
     # If no mode flags provided, pick a sensible default: preview when a display is available,
     # otherwise run headless (MJPEG streamer) for headless devices like RPi.
@@ -41,7 +42,7 @@ def main():
     print(f'CLI: args={args}', file=sys.stderr)
     print('CLI: starting main', file=sys.stderr)
 
-    cam = Camera(device=int(args.device))
+    cam = Camera(device=int(args.device), prefer_picam2=args.picam2)
     ok = cam.open()
     print(f'CLI: camera.open returned {ok}', file=sys.stderr)
     if not ok:
